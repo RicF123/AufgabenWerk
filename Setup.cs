@@ -157,7 +157,7 @@ static class Setup
         using (var key = Registry.CurrentUser.CreateSubKey(InstallKey))
         {
             key.SetValue("DisplayName", "Aufgabenmatrix");
-            key.SetValue("DisplayVersion", "1.3.0");
+            key.SetValue("DisplayVersion", "1.4.0");
             key.SetValue("DisplayIcon", app);
             key.SetValue("InstallLocation", InstallDir);
             key.SetValue("UninstallString", "\"" + setup + "\" --uninstall");

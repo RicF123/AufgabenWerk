@@ -12,7 +12,7 @@ using System.Windows.Forms;
 
 internal sealed class UpdateDienst : IDisposable
 {
-    internal const string VersionText = "1.3.0";
+    internal const string VersionText = "1.4.0";
     static readonly Version Aktuell = Version.Parse(VersionText);
     const string Projekt = "RicF123/AufgabenWerk";
     const string SetupDatei = "Aufgabenmatrix-Setup.exe";
@@ -21,35 +21,26 @@ internal sealed class UpdateDienst : IDisposable
     readonly Dashboard dashboard;
     readonly Timer zeitplan = new Timer { Interval = 2000 };
     readonly NotifyIcon hinweis = new NotifyIcon { Icon = Programm.AppIcon, Text = "Aufgabenmatrix" };
-    Version gemeldet;
+    Paket verfuegbar;
+    readonly ContextMenuStrip menue = new ContextMenuStrip();
     bool prueft;
     bool beendet;
 
     internal UpdateDienst(Dashboard dashboard)
     {
         this.dashboard = dashboard;
-        dashboard.UpdateAngefordert += PruefeManuell;
         zeitplan.Tick += PruefeAutomatisch;
-        hinweis.BalloonTipClicked += PruefeManuell;
+        hinweis.BalloonTipClicked += UpdateAnbieten;
+        hinweis.DoubleClick += UpdateAnbieten;
+        menue.Items.Add("Verfügbares Update installieren …", null, UpdateAnbieten);
+        hinweis.ContextMenuStrip = menue;
         zeitplan.Start();
-    }
-
-    async void PruefeManuell(object sender, EventArgs e)
-    {
-        if (Application.OpenForms.Cast<Form>().Any(f => f.Modal)) return;
-        dashboard.DashboardAnzeigen();
-        await Pruefen(true);
     }
 
     async void PruefeAutomatisch(object sender, EventArgs e)
     {
-        zeitplan.Interval = (int)TimeSpan.FromHours(4).TotalMilliseconds;
-        await Pruefen(false);
-    }
-
-    async Task Pruefen(bool manuell)
-    {
         if (prueft || beendet) return;
+        zeitplan.Interval = (int)TimeSpan.FromHours(4).TotalMilliseconds;
         prueft = true;
         try
         {
@@ -57,55 +48,52 @@ internal sealed class UpdateDienst : IDisposable
             if (beendet) return;
             if (paket == null)
             {
-                if (manuell) MessageBox.Show(dashboard, "Version " + VersionText + " ist aktuell.", "Aufgabenmatrix");
+                verfuegbar = null;
+                hinweis.Visible = false;
                 return;
             }
-            dashboard.UpdateVerfuegbar(paket.Version);
-            if (!manuell)
-            {
-                if (gemeldet != paket.Version)
-                {
-                    gemeldet = paket.Version;
-                    hinweis.Visible = true;
-                    hinweis.ShowBalloonTip(7000, "Aufgabenmatrix-Update verfügbar",
-                        "Version " + paket.Version + " ist bereit. Klicke hier für das Update.", ToolTipIcon.Info);
-                }
-                return;
-            }
+            bool neu = verfuegbar == null || verfuegbar.Version != paket.Version;
+            verfuegbar = paket;
+            hinweis.Visible = true;
+            if (neu)
+                hinweis.ShowBalloonTip(7000, "Aufgabenmatrix-Update verfügbar",
+                    "Version " + paket.Version + " ist bereit. Klicke hier für das Update.", ToolTipIcon.Info);
+        }
+        catch (WebException fehler)
+        {
+            if (fehler.Response != null) fehler.Response.Dispose();
+        }
+        catch (InvalidDataException) { }
+        catch (InvalidOperationException) { }
+        catch (IOException) { }
+        catch (ArgumentException) { }
+        finally { prueft = false; }
+    }
 
+    async void UpdateAnbieten(object sender, EventArgs e)
+    {
+        Paket paket = verfuegbar;
+        if (prueft || beendet || paket == null || Application.OpenForms.Cast<Form>().Any(f => f.Modal)) return;
+        prueft = true;
+        try
+        {
             string meldung = "Version " + paket.Version + " herunterladen und installieren? Die App wird für das Update geschlossen.";
             if (!String.Equals(Application.ExecutablePath, Installationspfad(), StringComparison.OrdinalIgnoreCase))
                 meldung += "\n\nDer Installer richtet die neue Version im Windows-Benutzerkonto ein.";
+            dashboard.DashboardAnzeigen();
             if (MessageBox.Show(dashboard, meldung, "Aufgabenmatrix-Update", MessageBoxButtons.YesNo,
                 MessageBoxIcon.Question) != DialogResult.Yes) return;
-            dashboard.UpdateLaedt(true);
             string setup = await Task.Run(() => Herunterladen(paket));
             if (beendet) return;
             Process.Start(setup, "--update " + Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture));
             dashboard.FuerUpdateSchliessen();
         }
-        catch (WebException fehler)
-        {
-            if (manuell && !beendet)
-            {
-                var antwort = fehler.Response as HttpWebResponse;
-                string meldung = antwort != null && antwort.StatusCode == HttpStatusCode.NotFound
-                    ? "Auf GitHub ist derzeit kein öffentliches Release verfügbar."
-                    : "Die Verbindung zu GitHub konnte nicht hergestellt werden.";
-                MessageBox.Show(dashboard, meldung, "Aufgabenmatrix-Update", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            }
-            if (fehler.Response != null) fehler.Response.Dispose();
-        }
         catch (Exception fehler)
         {
-            if (manuell && !beendet)
+            if (!beendet)
                 MessageBox.Show(dashboard, fehler.Message, "Aufgabenmatrix-Update", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
-        finally
-        {
-            prueft = false;
-            if (!beendet) dashboard.UpdateLaedt(false);
-        }
+        finally { prueft = false; }
     }
 
     static string Installationspfad()
@@ -201,7 +189,7 @@ internal sealed class UpdateDienst : IDisposable
         beendet = true;
         zeitplan.Dispose();
         hinweis.Dispose();
-        dashboard.UpdateAngefordert -= PruefeManuell;
+        menue.Dispose();
     }
 
     internal sealed class Paket

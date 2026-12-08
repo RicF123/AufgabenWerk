@@ -15,6 +15,7 @@ public class Aufgabe
     public int Dringlichkeit { get; set; }
     public int Wichtigkeit { get; set; }
     public bool Erledigt { get; set; }
+    public DateTime? GeplantAm { get; set; }
     public DateTime? ErstelltAm { get; set; }
     public DateTime? AbgeschlossenAm { get; set; }
 
@@ -95,10 +96,14 @@ static class Programm
             wiederOffen.DatumUebernehmen(erledigt, tag.AddDays(1));
             if (wiederOffen.AbgeschlossenAm.HasValue || wiederOffen.ErstelltAm != erledigt.ErstelltAm)
                 throw new InvalidOperationException("Wiedereröffnung");
+            if (MiniFenster.Wochenbeginn(new DateTime(2026, 12, 13)) != new DateTime(2026, 12, 7) ||
+                MiniFenster.HeuteHinweis(0, 0) == MiniFenster.HeuteHinweis(2, 0))
+                throw new InvalidOperationException("Widget-Zeitraum");
+            daten[0].GeplantAm = tag;
             daten[0].Erledigt = true;
             daten[0].AbgeschlossenAm = erledigt.AbgeschlossenAm;
             Speicher.Sichern(args[1], daten);
-            if (Speicher.Laden(args[1])[0].AbgeschlossenAm != tag || !Speicher.Laden(args[1])[0].Erledigt) throw new InvalidOperationException("Status");
+            if ((Speicher.Laden(args[1])[0].AbgeschlossenAm != tag || Speicher.Laden(args[1])[0].GeplantAm != tag) || !Speicher.Laden(args[1])[0].Erledigt) throw new InvalidOperationException("Status");
             Application.EnableVisualStyles();
             daten.Add(new Aufgabe { Titel = "Für Kundin Mia Muster das Angebot mit Lieferterminen, Ansprechpartnern und den aktualisierten Zahlungsbedingungen prüfen und die Rückmeldung vorbereiten", Dringlichkeit = 3, Wichtigkeit = 3 });
             daten.Add(new Aufgabe { Titel = "LangesWortOhneLeerzeichenABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZ", Dringlichkeit = 0, Wichtigkeit = 3 });
@@ -115,11 +120,11 @@ static class Programm
                 }
                 mini.Show();
                 mini.Aktualisieren(new[] {
-                    new Aufgabe { Titel = "Angebot versenden", Wichtigkeit = 3, Dringlichkeit = 3 },
-                    new Aufgabe { Titel = "Wochenplanung vorbereiten", Wichtigkeit = 3, Dringlichkeit = 1 },
-                    new Aufgabe { Titel = "Rückruf beim Kunden", Wichtigkeit = 1, Dringlichkeit = 3 },
-                    new Aufgabe { Titel = "Unterlagen sortieren", Wichtigkeit = 1, Dringlichkeit = 1 },
-                    new Aufgabe { Titel = "Notizen aus dem Meeting ablegen", Dringlichkeit = 1 }
+                    new Aufgabe { Titel = "Angebot versenden", GeplantAm = DateTime.Today, Wichtigkeit = 3, Dringlichkeit = 3 },
+                    new Aufgabe { Titel = "Wochenplanung vorbereiten", GeplantAm = MiniFenster.Wochenbeginn(DateTime.Today).AddDays(DateTime.Today.DayOfWeek == DayOfWeek.Monday ? 1 : 0), Wichtigkeit = 3, Dringlichkeit = 1 },
+                    new Aufgabe { Titel = "Rückruf beim Kunden", GeplantAm = DateTime.Today, Wichtigkeit = 1, Dringlichkeit = 3 },
+                    new Aufgabe { Titel = "Unterlagen sortieren", GeplantAm = DateTime.Today, Wichtigkeit = 1, Dringlichkeit = 1 },
+                    new Aufgabe { Titel = "Notizen aus dem Meeting ablegen", GeplantAm = MiniFenster.Wochenbeginn(DateTime.Today).AddDays(DateTime.Today.DayOfWeek == DayOfWeek.Monday ? 1 : 0), Dringlichkeit = 1 }
                 });
                 Application.DoEvents();
                 using (var vorschau = new Bitmap(mini.Width, mini.Height))
@@ -127,6 +132,21 @@ static class Programm
                     mini.DrawToBitmap(vorschau, new Rectangle(Point.Empty, mini.Size));
                     vorschau.Save(args[1] + ".png", System.Drawing.Imaging.ImageFormat.Png);
                 }
+                var schalter = (Button)mini.Controls.Find("WocheSchalter", true).Single();
+                if (schalter.Parent.Controls.Cast<Control>().Count(c => c.Tag is Aufgabe) != 3 || !schalter.Text.Contains("(2)"))
+                    throw new InvalidOperationException("Widget heute");
+                schalter.PerformClick();
+                schalter = (Button)mini.Controls.Find("WocheSchalter", true).Single();
+                if (schalter.Parent.Controls.Cast<Control>().Count(c => c.Tag is Aufgabe) != 5)
+                    throw new InvalidOperationException("Widget Woche");
+                mini.Aktualisieren(new[] { new Aufgabe { Erledigt = true, GeplantAm = DateTime.Today } });
+                schalter = (Button)mini.Controls.Find("WocheSchalter", true).Single();
+                if (!schalter.Parent.Controls.Cast<Control>().Any(c => c.Text == "Alle Aufgaben für heute sind abgeschlossen."))
+                    throw new InvalidOperationException("Widget abgeschlossen");
+                mini.Aktualisieren(new Aufgabe[0]);
+                schalter = (Button)mini.Controls.Find("WocheSchalter", true).Single();
+                if (!schalter.Parent.Controls.Cast<Control>().Any(c => c.Text == "Für heute sind keine Aufgaben geplant."))
+                    throw new InvalidOperationException("Widget leer");
                 if (dashboard.Handle == IntPtr.Zero || dialog.Handle == IntPtr.Zero || mini.Handle == IntPtr.Zero)
                     throw new InvalidOperationException("Fenster");
             }
@@ -191,19 +211,6 @@ class Dashboard : Form
     readonly string pfad;
     MiniFenster mini;
     bool wirdGeschlossen;
-    readonly Button updateKnopf = new Button { Text = "Updates prüfen", Dock = DockStyle.Right, Width = 150 };
-    internal event EventHandler UpdateAngefordert;
-
-    internal void UpdateVerfuegbar(Version version)
-    {
-        updateKnopf.Text = "Update " + version;
-    }
-
-    internal void UpdateLaedt(bool laedt)
-    {
-        updateKnopf.Enabled = !laedt;
-    }
-
     internal void FuerUpdateSchliessen()
     {
         wirdGeschlossen = true;
@@ -325,11 +332,7 @@ class Dashboard : Form
         };
         seite.Controls.Add(rechts, 1, 1);
         seite.Controls.Add(status, 0, 2);
-        updateKnopf.Click += delegate
-        {
-            if (UpdateAngefordert != null) UpdateAngefordert(this, EventArgs.Empty);
-        };
-        seite.Controls.Add(updateKnopf, 1, 2);
+        seite.SetColumnSpan(status, 2);
         Aktualisieren();
     }
 
@@ -390,7 +393,7 @@ class Dashboard : Form
         foreach (var panel in listen) panel.ResumeLayout();
         int fertig = daten.Count(a => a.Erledigt);
         MatrixAnpassen();
-        if (mini != null) mini.Aktualisieren(OffenePrioritaeten());
+        if (mini != null) mini.Aktualisieren(WidgetPrioritaeten());
         status.Text = (daten.Count - fertig) + " offen   ·   " + fertig + " abgeschlossen   ·   0 = nicht wichtig / dringlich, 3 = sehr wichtig / dringlich";
     }
 
@@ -417,9 +420,9 @@ class Dashboard : Form
         matrix.Height = gesamt;
     }
 
-    IEnumerable<Aufgabe> OffenePrioritaeten()
+    IEnumerable<Aufgabe> WidgetPrioritaeten()
     {
-        return Sortiert(daten.Where(a => !a.Erledigt));
+        return Sortiert(daten);
     }
 
     static IOrderedEnumerable<Aufgabe> Sortiert(IEnumerable<Aufgabe> aufgaben)
@@ -445,7 +448,7 @@ class Dashboard : Form
                 mini = null;
                 if (!Visible && !wirdGeschlossen) Close();
             };
-            mini.Aktualisieren(OffenePrioritaeten());
+            mini.Aktualisieren(WidgetPrioritaeten());
         }
         if (!mini.Visible) mini.Show();
         if (mini.WindowState == FormWindowState.Minimized) mini.WindowState = FormWindowState.Normal;
@@ -631,6 +634,10 @@ class MiniFenster : Form
     readonly FlowLayoutPanel karten;
     readonly Label untertitel;
     readonly Action<Aufgabe> bearbeiten;
+    readonly Timer tageswechsel = new Timer { Interval = 30000 };
+    List<Aufgabe> daten = new List<Aufgabe>();
+    DateTime angezeigterTag;
+    bool wocheOffen;
     readonly Font titelSchrift = new Font("Segoe UI", 10, FontStyle.Bold);
     readonly Font infoSchrift = new Font("Segoe UI", 8.5f);
 
@@ -688,12 +695,14 @@ class MiniFenster : Form
         aktionen.Controls.Add(oben);
         layout.Controls.Add(aktionen, 0, 2);
         Controls.Add(layout);
+        TageswechselStarten();
     }
 
     protected override void Dispose(bool disposing)
     {
         if (disposing)
         {
+            tageswechsel.Dispose();
             titelSchrift.Dispose();
             infoSchrift.Dispose();
         }
@@ -722,31 +731,90 @@ class MiniFenster : Form
         }
     }
 
+    void TageswechselStarten()
+    {
+        tageswechsel.Tick += delegate
+        {
+            if (angezeigterTag != DateTime.Today) NeuZeichnen(DateTime.Today);
+        };
+        tageswechsel.Start();
+    }
+
     public void Aktualisieren(IEnumerable<Aufgabe> aufgaben)
     {
-        var offen = aufgaben.ToList();
+        daten = aufgaben.ToList();
+        NeuZeichnen(DateTime.Today);
+    }
+
+    internal static DateTime Wochenbeginn(DateTime datum)
+    {
+        return datum.Date.AddDays(-((int)datum.DayOfWeek + 6) % 7);
+    }
+
+    internal static string HeuteHinweis(int gesamt, int offen)
+    {
+        if (gesamt == 0) return "Für heute sind keine Aufgaben geplant.";
+        if (offen == 0) return "Alle Aufgaben für heute sind abgeschlossen.";
+        return offen == 1 ? "1 offene Aufgabe heute" : offen + " offene Aufgaben heute";
+    }
+
+    void NeuZeichnen(DateTime heute)
+    {
+        angezeigterTag = heute;
+        var heutige = daten.Where(a => a.GeplantAm.HasValue && a.GeplantAm.Value.Date == heute).ToList();
+        var heuteOffen = heutige.Where(a => !a.Erledigt).ToList();
+        DateTime wochenstart = Wochenbeginn(heute);
+        DateTime wochenende = wochenstart.AddDays(7);
+        var woche = daten.Where(a => !a.Erledigt && a.GeplantAm.HasValue &&
+            a.GeplantAm.Value.Date >= wochenstart && a.GeplantAm.Value.Date < wochenende &&
+            a.GeplantAm.Value.Date != heute).ToList();
+
         karten.SuspendLayout();
         while (karten.Controls.Count > 0) karten.Controls[0].Dispose();
-        untertitel.Text = offen.Count == 1 ? "1 offene Aufgabe" :
-            offen.Count + " offene Aufgaben" + (offen.Count > 5 ? " · Top 5" : "");
-        if (offen.Count == 0)
-            karten.Controls.Add(new Label { Text = "Alles erledigt", TextAlign = ContentAlignment.MiddleCenter,
-                ForeColor = Gedimmt, Height = Skaliert(66), Margin = Padding.Empty });
-        foreach (var aufgabe in offen.Take(5))
+        untertitel.Text = "Heute · " + heute.ToString("dd.MM.yyyy");
+        karten.Controls.Add(new Label { Text = HeuteHinweis(heutige.Count, heuteOffen.Count),
+            Height = Skaliert(heuteOffen.Count == 0 ? 46 : 25), Margin = Padding.Empty,
+            AutoEllipsis = false, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Gedimmt });
+        foreach (var aufgabe in heuteOffen) KarteHinzufuegen(aufgabe, false);
+
+        var wocheKnopf = new Button { Text = (wocheOffen ? "▾" : "▸") + "  Diese Woche (" + woche.Count + ")",
+            Height = Skaliert(33), Margin = new Padding(0, Skaliert(6), 0, Skaliert(4)), FlatStyle = FlatStyle.Flat,
+            BackColor = Color.FromArgb(218, 234, 224), ForeColor = Tinte, TextAlign = ContentAlignment.MiddleLeft };
+        wocheKnopf.FlatAppearance.BorderSize = 0;
+        wocheKnopf.AccessibleName = "Diese Woche, " + woche.Count + " offene Aufgaben, " + (wocheOffen ? "einklappen" : "ausklappen");
+        wocheKnopf.Click += delegate
         {
-            var karte = new Button { Tag = aufgabe, Height = Skaliert(49), Margin = new Padding(0, 0, 0, Skaliert(4)), BackColor = Color.White,
-                FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand, AccessibleName = aufgabe.Titel + ", Priorität " + aufgabe.Prioritaet };
-            karte.FlatAppearance.BorderSize = 0;
-            karte.FlatAppearance.MouseOverBackColor = Color.FromArgb(223, 238, 230);
-            karte.Click += delegate { bearbeiten(aufgabe); };
-            karte.Paint += delegate(object sender, PaintEventArgs e) { KarteZeichnen(e.Graphics, karte, aufgabe); };
-            karten.Controls.Add(karte);
+            wocheOffen = !wocheOffen;
+            NeuZeichnen(heute);
+            var schalter = karten.Controls.Cast<Control>().First(c => c.Name == "WocheSchalter");
+            schalter.Focus();
+            karten.ScrollControlIntoView(schalter);
+        };
+        wocheKnopf.Name = "WocheSchalter";
+        karten.Controls.Add(wocheKnopf);
+        if (wocheOffen)
+        {
+            if (woche.Count == 0)
+                karten.Controls.Add(new Label { Text = "Keine weiteren offenen Aufgaben diese Woche.", Height = Skaliert(46),
+                    Margin = Padding.Empty, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Gedimmt });
+            foreach (var aufgabe in woche) KarteHinzufuegen(aufgabe, true);
         }
         KartenbreiteAnpassen();
         karten.ResumeLayout();
     }
 
-    void KarteZeichnen(Graphics grafik, Button karte, Aufgabe aufgabe)
+    void KarteHinzufuegen(Aufgabe aufgabe, bool wochendatumZeigen)
+    {
+        var karte = new Button { Tag = aufgabe, Height = Skaliert(49), Margin = new Padding(0, 0, 0, Skaliert(4)), BackColor = Color.White,
+            FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand, AccessibleName = aufgabe.Titel + ", Priorität " + aufgabe.Prioritaet };
+        karte.FlatAppearance.BorderSize = 0;
+        karte.FlatAppearance.MouseOverBackColor = Color.FromArgb(223, 238, 230);
+        karte.Click += delegate { bearbeiten(aufgabe); };
+        karte.Paint += delegate(object sender, PaintEventArgs e) { KarteZeichnen(e.Graphics, karte, aufgabe, wochendatumZeigen); };
+        karten.Controls.Add(karte);
+    }
+
+    void KarteZeichnen(Graphics grafik, Button karte, Aufgabe aufgabe, bool wochendatumZeigen)
     {
         bool wichtig = aufgabe.Wichtigkeit >= 2;
         bool dringend = aufgabe.Dringlichkeit >= 2;
@@ -762,7 +830,9 @@ class MiniFenster : Form
         var flags = TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
         using (var pinsel = new SolidBrush(Tinte))
             grafik.DrawString(aufgabe.Titel, titelSchrift, pinsel, new RectangleF(start, Skaliert(5), breite, karte.Height - Skaliert(26)), Aufgabenkarte.Format);
-        string info = klasse + "  ·  Dringlich " + aufgabe.Dringlichkeit + "  ·  Wichtig " + aufgabe.Wichtigkeit;
+                string info = wochendatumZeigen
+            ? aufgabe.GeplantAm.Value.ToString("ddd dd.MM.") + "  ·  " + klasse
+            : klasse + "  ·  Dringlich " + aufgabe.Dringlichkeit + "  ·  Wichtig " + aufgabe.Wichtigkeit;
         TextRenderer.DrawText(grafik, info, infoSchrift, new Rectangle(start, karte.Height - Skaliert(22), breite, Skaliert(16)), Gedimmt, flags);
         if (karte.Focused && ShowFocusCues)
             ControlPaint.DrawFocusRectangle(grafik, Rectangle.Inflate(karte.ClientRectangle, -2, -2));
@@ -775,6 +845,7 @@ class AufgabeDialog : Form
     readonly TextBox notizen = new TextBox { Dock = DockStyle.Fill, Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Vertical };
     readonly ComboBox dringlichkeit = Auswahl("dringlich");
     readonly ComboBox wichtigkeit = Auswahl("wichtig");
+    readonly DateTimePicker geplant = new DateTimePicker { Dock = DockStyle.Fill, Format = DateTimePickerFormat.Short, ShowCheckBox = true };
     readonly CheckBox fertig = new CheckBox { Text = "Abgeschlossen", AutoSize = true };
     readonly Label prioritaet = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
     public Aufgabe Ergebnis { get; private set; }
@@ -784,17 +855,17 @@ class AufgabeDialog : Form
         Icon = Programm.AppIcon;
         Text = aufgabe == null ? "Aufgabe anlegen" : "Aufgabe bearbeiten";
         Font = new Font("Segoe UI", 10);
-        ClientSize = new Size(545, 445);
+        ClientSize = new Size(545, 481);
         MinimumSize = new Size(450, 365);
         StartPosition = FormStartPosition.CenterParent;
         AutoScaleMode = AutoScaleMode.Dpi;
         MinimizeBox = false;
         ShowInTaskbar = false;
 
-        var raster = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 8, Padding = new Padding(19, 14, 19, 13) };
+        var raster = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 9, Padding = new Padding(19, 14, 19, 13) };
         raster.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 122));
         raster.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        foreach (int hoehe in new[] { 36, 36, 36, 30, 25 }) raster.RowStyles.Add(new RowStyle(SizeType.Absolute, hoehe));
+        foreach (int hoehe in new[] { 36, 36, 36, 36, 30, 25 }) raster.RowStyles.Add(new RowStyle(SizeType.Absolute, hoehe));
         raster.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         raster.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
         raster.RowStyles.Add(new RowStyle(SizeType.Absolute, 39));
@@ -802,30 +873,31 @@ class AufgabeDialog : Form
         Zeile(raster, "Titel", titel, 0);
         Zeile(raster, "Dringlichkeit", dringlichkeit, 1);
         Zeile(raster, "Wichtigkeit", wichtigkeit, 2);
-        raster.Controls.Add(prioritaet, 1, 3);
+        Zeile(raster, "Aufgabendatum", geplant, 3);
+        raster.Controls.Add(prioritaet, 1, 4);
         if (aufgabe != null)
         {
             string erstellt = aufgabe.ErstelltAm.HasValue ? aufgabe.ErstelltAm.Value.ToShortDateString() : "unbekannt";
             string abschluss = aufgabe.AbgeschlossenAm.HasValue ? aufgabe.AbgeschlossenAm.Value.ToShortDateString() : "unbekannt";
             var datenText = new Label { Text = "Erstellt " + erstellt + (aufgabe.Erledigt ? "   ·   Abgeschlossen " + abschluss : ""),
                 Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
-            raster.RowCount = 9;
+            raster.RowCount = 10;
             raster.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
-            raster.Controls.Add(datenText, 0, 8);
+            raster.Controls.Add(datenText, 0, 9);
             raster.SetColumnSpan(datenText, 2);
         }
-        raster.Controls.Add(new Label { Text = "Details und Notizen", Dock = DockStyle.Fill }, 0, 4);
-        raster.SetColumnSpan(raster.GetControlFromPosition(0, 4), 2);
-        raster.Controls.Add(notizen, 0, 5);
+        raster.Controls.Add(new Label { Text = "Details und Notizen", Dock = DockStyle.Fill }, 0, 5);
+        raster.SetColumnSpan(raster.GetControlFromPosition(0, 5), 2);
+        raster.Controls.Add(notizen, 0, 6);
         raster.SetColumnSpan(notizen, 2);
-        raster.Controls.Add(fertig, 0, 6);
+        raster.Controls.Add(fertig, 0, 7);
         raster.SetColumnSpan(fertig, 2);
         var aktionen = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, WrapContents = false };
         var speichern = new Button { Text = "Speichern", Width = 112, Height = 30 };
         var abbrechen = new Button { Text = "Abbrechen", Width = 112, Height = 30, DialogResult = DialogResult.Cancel };
         aktionen.Controls.Add(speichern);
         aktionen.Controls.Add(abbrechen);
-        raster.Controls.Add(aktionen, 0, 7);
+        raster.Controls.Add(aktionen, 0, 8);
         raster.SetColumnSpan(aktionen, 2);
         AcceptButton = speichern;
         CancelButton = abbrechen;
@@ -834,6 +906,8 @@ class AufgabeDialog : Form
         notizen.Text = aufgabe == null ? "" : aufgabe.Notizen;
         dringlichkeit.SelectedIndex = aufgabe == null ? 0 : aufgabe.Dringlichkeit;
         wichtigkeit.SelectedIndex = aufgabe == null ? 0 : aufgabe.Wichtigkeit;
+        geplant.Value = aufgabe == null ? DateTime.Today : aufgabe.GeplantAm ?? DateTime.Today;
+        geplant.Checked = aufgabe == null || aufgabe.GeplantAm.HasValue;
         fertig.Checked = aufgabe != null && aufgabe.Erledigt;
         dringlichkeit.SelectedIndexChanged += delegate { Vorschau(); };
         wichtigkeit.SelectedIndexChanged += delegate { Vorschau(); };
@@ -869,7 +943,8 @@ class AufgabeDialog : Form
     Aufgabe Werte()
     {
         return new Aufgabe { Titel = titel.Text.Trim(), Notizen = notizen.Text, Erledigt = fertig.Checked,
-            Dringlichkeit = dringlichkeit.SelectedIndex, Wichtigkeit = wichtigkeit.SelectedIndex };
+            Dringlichkeit = dringlichkeit.SelectedIndex, Wichtigkeit = wichtigkeit.SelectedIndex,
+            GeplantAm = geplant.Checked ? geplant.Value.Date : (DateTime?)null };
     }
 
     void Vorschau()

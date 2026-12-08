@@ -1,8 +1,8 @@
 # AufgabenWerk
 
-Windows-Aufgabenmatrix mit A/B/C/D-Diagramm, Prioritätenliste, Desktop-Widget und Datumsfiltern für abgeschlossene Aufgaben.
+Windows-Aufgabenmatrix mit A/B/C/D-Diagramm, Prioritätenliste, Desktop-Widget für heute und die laufende Woche sowie Datumsfiltern für abgeschlossene Aufgaben.
 
-Der EXE-Installer und die portable Version stehen unter [Releases](https://github.com/RicF123/AufgabenWerk/releases). Die App speichert Aufgaben lokal im Windows-Benutzerkonto. Sie prüft beim Start und alle vier Stunden, solange sie läuft, ob ein öffentliches GitHub-Release verfügbar ist. Im Dashboard lässt sich die Prüfung auch manuell anstoßen. Vor der Installation prüft die App Größe und SHA-256 des Installers gegen die Release-Metadaten.
+Der EXE-Installer und die portable Version stehen unter [Releases](https://github.com/RicF123/AufgabenWerk/releases). Die App speichert Aufgaben lokal im Windows-Benutzerkonto. Sie prüft beim Start und alle vier Stunden, solange sie läuft, ob ein öffentliches GitHub-Release verfügbar ist. Ein verfügbares Update meldet die App im Windows-Infobereich. Von dort lässt sich die Installation starten. Vor der Installation prüft die App Größe und SHA-256 des Installers gegen die Release-Metadaten.
 
 ## Windows-Build
 
